@@ -1,0 +1,43 @@
+name: Test
+
+# Builds the package and runs the tests (tests/default.nix: both archives,
+# and Septabee started in a NixOS VM) on every push and pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-nix
+
+      - name: Build the package and run the tests
+        run: nix-build -A septabee -A tests.archives -A tests.vm -o result
+
+      - name: The flake works too
+        run: nix flake show --extra-experimental-features 'nix-command flakes'
+
+      - name: shellcheck the update script
+        run: shellcheck scripts/update.sh
+
+      - name: Save the screenshot
+        if: always()
+        run: |
+          mkdir -p test-output
+          cp -L result-3/*.png test-output/ 2>/dev/null || true
+          ls -l test-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vm-test-screenshot
+          path: test-output/
+          if-no-files-found: ignore

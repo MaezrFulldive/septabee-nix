@@ -1,0 +1,84 @@
+name: Update
+
+# Every 3 hours: is there a new Septabee build (https://septabee.nekoweb.org/latest)?
+# Every Monday: move nixpkgs.json to the newest nixos-26.05.
+#
+# An update is tested (all of tests/default.nix, including the VM) and
+# pushed to main only if the tests pass.  If they fail, an issue is opened
+# and main keeps the last working version.
+on:
+  schedule:
+    - cron: "11 */3 * * *"   # septabee
+    - cron: "37 4 * * 1"     # nixpkgs
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to update
+        type: choice
+        options: [septabee, nixpkgs]
+        default: septabee
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      WHAT: ${{ github.event.schedule == '37 4 * * 1' && 'nixpkgs' || inputs.what || 'septabee' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-nix
+
+      - name: Look for an update
+        id: update
+        run: |
+          summary=$(scripts/update.sh "$WHAT")
+          if [ -z "$summary" ]; then
+            echo "Nothing new ($WHAT)."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$summary"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "summary=$summary" >> "$GITHUB_OUTPUT"
+            git diff
+          fi
+
+      - name: Test the update
+        id: test
+        if: steps.update.outputs.changed == 'true'
+        continue-on-error: true
+        run: nix-build -A septabee -A tests.archives -A tests.vm --no-out-link
+
+      - name: Tests passed, push to main
+        if: steps.update.outputs.changed == 'true' && steps.test.outcome == 'success'
+        env:
+          SUMMARY: ${{ steps.update.outputs.summary }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sources.json nixpkgs.json
+          git commit -m "$SUMMARY" -m "Tests passed: $RUN_URL"
+          git push origin HEAD:main
+
+      - name: Tests failed, open an issue
+        if: steps.update.outputs.changed == 'true' && steps.test.outcome != 'success'
+        env:
+          SUMMARY: ${{ steps.update.outputs.summary }}
+        run: |
+          title="Update failed the tests ($WHAT)"
+          body=$(printf 'This update could not be applied, because the tests failed:\n\n- %s\n\nLog: %s\nmain is unchanged.\n' "$SUMMARY" "$RUN_URL")
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+          exit 1
