@@ -91,10 +91,55 @@ drivers come from `/run/opengl-driver`, as for any program on NixOS or sixos.
 FFmpeg is included, so Septabee's setup screen finds it and doesn't need to
 download it.
 
+### Realtime thread priority
+
 The setup screen's **"Realtime thread priority"** check depends on your
-system, not on this package. To pass it, let your user run realtime threads:
-on NixOS, with `security.rtkit.enable = true;` or a `security.pam.loginLimits`
-entry for `rtprio`. On sixos, raise the `rtprio` limit for your login session.
+system, not on this package. It needs an `rtprio` limit of **99** on your
+login session — not 95, and not RealtimeKit. On NixOS:
+
+```nix
+security.pam.loginLimits = [
+  { domain = "@audio"; type = "-"; item = "rtprio";  value = "99"; }
+  { domain = "@audio"; type = "-"; item = "memlock"; value = "unlimited"; }
+];
+users.users.you.extraGroups = [ "audio" ];
+```
+
+On sixos, write the same two lines into the `limits.conf` your `pam_limits`
+reads, and make sure `pam_limits.so` is in the PAM stack your login manager
+uses. (If your `pam_limits` comes from a recent nixpkgs, pass it the path
+explicitly — `pam_limits.so conf=/path/to/limits.conf` — because nixpkgs
+builds PAM looking for `limits.conf` inside its own store path, finds the
+stock empty one there, and silently applies nothing.)
+
+Either way it takes effect at login, so log out and back in, then check:
+
+```sh
+ulimit -H -r     # want 99
+```
+
+The values are also in `septabee.passthru.realtime`, so a configuration can
+read them from the package instead of hardcoding them.
+
+**Why 99 and not 95.** The check runs `septabee-sounds --realtime-poke`,
+which asks for the kernel's highest realtime priority rather than the one it
+then uses: `prlimit64(0, RLIMIT_RTPRIO, {rlim_cur=99, rlim_max=99})`. From a
+ceiling of 95 that is a *hard*-limit raise, which takes `CAP_SYS_RESOURCE`,
+so it fails with `EPERM` and the check reports failure. At 99 the same call
+asks for the hard limit it already has, which needs no privilege. Creating a
+realtime thread is a separate question and already works at 95 —
+`sched_setscheduler(SCHED_FIFO, 83)`, which is what Septabee runs its audio
+threads at, succeeds there. Only the poke fails.
+
+**Two things that look like the fix and aren't.** `setcap
+cap_sys_nice,cap_sys_resource=ep` on the Septabee binary — Septabee's own
+suggestion, and it names the right capability — cannot work for this
+package: bubblewrap sets `PR_SET_NO_NEW_PRIVS`, and the kernel then ignores
+file capabilities on exec. The store path is the wrong file to mark anyway,
+since the poke is a helper unpacked into `~/.cache/septabee` and rewritten
+on every launch. And `security.rtkit.enable` grants realtime *scheduling* to
+a client that asks over D-Bus; it raises nobody's `RLIMIT_RTPRIO`, so the
+poke still fails.
 
 The program carries its helpers appended to itself, so the package installs
 it byte for byte, without the usual strip and patchelf.
@@ -111,7 +156,9 @@ nix-build -A tests          # or: nix flake check
   test checks that it unpacks its helpers, opens its window, and is still
   running 20 seconds later. A screenshot of Septabee's setup screen is saved
   in the output; there, "LLVM Compiler", "FFMPEG" and "Miscellaneous files"
-  should all be green.
+  should all be green. "Realtime thread priority" is red, and is meant to
+  be: the VM grants no `rtprio` limit, and that check is the system's
+  business, not the package's (see above).
 
 These run on every push (`.github/workflows/test.yml`) and before every
 automatic update (`.github/workflows/update.yml`).
