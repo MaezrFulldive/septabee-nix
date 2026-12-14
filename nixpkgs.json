@@ -1,6 +1,6 @@
 {
   "url": "https://github.com/NixOS/nixpkgs",
   "branch": "nixos-26.05",
-  "rev": "0dc498bfe49baeb18b0f9891e800b53bb2603193",
-  "sha256": "09m91kcd36jg2lvvrfy0qwk7frsjn84hfn497bax4rmcrfmj7zdk"
+  "rev": "d80303f81960ce9fb2a936d5346dc2d84b847b6f",
+  "sha256": "0szvswr9q98a1ia1nsjb7jwxlh6bq5r05qc2x9mvjx6hp8swm9x8"
 }
