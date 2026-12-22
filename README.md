@@ -116,6 +116,10 @@ nix-build -A tests          # or: nix flake check
 These run on every push (`.github/workflows/test.yml`) and before every
 automatic update (`.github/workflows/update.yml`).
 
+The source lives on [Tangled](https://tangled.org/maezr.org/septabee-nix);
+GitHub is a mirror of it (`.tangled/workflows/mirror.yml`), where these two
+run because the VM test needs KVM. The update pushes its commit to Tangled.
+
 ## Updating by hand
 
 ```sh

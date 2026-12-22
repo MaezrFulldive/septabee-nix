@@ -1,5 +1,6 @@
 name: Update
 
+# Runs on the GitHub mirror (it needs KVM), pushes to Tangled.
 # Every 3 hours: is there a new Septabee build (https://septabee.nekoweb.org/latest)?
 # Every Monday: move nixpkgs.json to the newest nixos-26.05.
 #
@@ -61,12 +62,18 @@ jobs:
         if: steps.update.outputs.changed == 'true' && steps.test.outcome == 'success'
         env:
           SUMMARY: ${{ steps.update.outputs.summary }}
+          KNOT_PUSH_KEY: ${{ secrets.KNOT_PUSH_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add sources.json nixpkgs.json
           git commit -m "$SUMMARY" -m "Tests passed: $RUN_URL"
-          git push origin HEAD:main
+          # the repository lives on Tangled; GitHub is its mirror and gets
+          # this commit back from there (.tangled/workflows/mirror.yml)
+          key=$(mktemp); printf '%s\n' "$KNOT_PUSH_KEY" > "$key"; chmod 600 "$key"
+          ssh=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths nixpkgs#openssh)/bin/ssh
+          export GIT_SSH_COMMAND="$ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$PWD/.tangled/knot_known_hosts -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o KexAlgorithms=mlkem768x25519-sha256"
+          git push ssh://git@knot.maezr.org:2222/maezr.org/septabee-nix HEAD:main
 
       - name: Tests failed, open an issue
         if: steps.update.outputs.changed == 'true' && steps.test.outcome != 'success'
