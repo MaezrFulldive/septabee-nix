@@ -71,7 +71,7 @@ jobs:
           # the repository lives on Tangled; GitHub is its mirror and gets
           # this commit back from there (.tangled/workflows/mirror.yml)
           key=$(mktemp); printf '%s\n' "$KNOT_PUSH_KEY" > "$key"; chmod 600 "$key"
-          ssh=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths nixpkgs#openssh)/bin/ssh
+          ssh=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths 'nixpkgs#openssh^out')/bin/ssh
           export GIT_SSH_COMMAND="$ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$PWD/.tangled/knot_known_hosts -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o KexAlgorithms=mlkem768x25519-sha256"
           git push ssh://git@knot.maezr.org:2222/maezr.org/septabee-nix HEAD:main
 
